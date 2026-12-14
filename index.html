@@ -643,24 +643,26 @@
 
         const correctUnits = Math.min(totalTypedUnits, correctCharUnits);
 
-        // টাইপ করা অংশের সীমা পর্যন্ত প্যাসেজের যে শব্দগুলো মাঝখানে বাদ পড়েছে শুধু সেগুলোই মূল্যায়ন হবে
+        // মূল প্যাসেজের যতটুকু শব্দ পর্যন্ত টাচ করেছে, তার শুরু থেকে ওই শব্দ পর্যন্ত সম্পূর্ণ ক্যারেক্টার হিসাব
         const lastMatchedPassageIdx = matchedPassageIndices.size > 0
             ? Math.max(...matchedPassageIndices)
             : -1;
-        const evaluatedPassageLimit = lastMatchedPassageIdx >= 0
+        const touchedPassageLimit = lastMatchedPassageIdx >= 0
             ? lastMatchedPassageIdx
             : Math.min(pWords.length - 1, iWords.length - 1);
 
         let passageComparisonHTML = "";
         let skippedWordsInTypedRange = 0;
-        let skippedCharUnitsInTypedRange = 0;
+        let touchedPassageCharUnits = 0;
         for (let i = 0; i < pWords.length; i++) {
             const origWord = pWords[i];
+            if (i <= touchedPassageLimit) {
+                touchedPassageCharUnits += countWordCharacters(origWord);
+            }
             if (matchedPassageIndices.has(i)) {
                 passageComparisonHTML += `<span>${escapeHTML(origWord)}</span> `;
-            } else if (i <= evaluatedPassageLimit) {
+            } else if (i <= touchedPassageLimit) {
                 skippedWordsInTypedRange++;
-                skippedCharUnitsInTypedRange += countWordCharacters(origWord);
                 passageComparisonHTML += `<span class="missed-word">${escapeHTML(origWord)}</span> `;
             } else {
                 passageComparisonHTML += `<span>${escapeHTML(origWord)}</span> `;
@@ -668,7 +670,6 @@
         }
 
         const totalWrongWordsCount = wrongWordsCount + skippedWordsInTypedRange;
-        const evaluatedTypedUnits = totalTypedUnits + skippedCharUnitsInTypedRange;
 
         const timeSpentSeconds = Math.max(1, examDuration - timeLeft);
         const officialMins = examDuration / 60;
@@ -677,10 +678,10 @@
         const netWordsByStroke = correctUnits / 5;
         const wpm = (netWordsByStroke / officialMins).toFixed(2);
 
-        const accuracy = (totalTypedUnits > 0 && evaluatedTypedUnits > 0)
-            ? Math.min(100, (correctUnits / evaluatedTypedUnits) * 100)
+        const accuracy = (totalTypedUnits > 0 && touchedPassageCharUnits > 0)
+            ? Math.min(100, (correctUnits / touchedPassageCharUnits) * 100)
             : 0;
-        const errorRate = (totalTypedUnits > 0 && evaluatedTypedUnits > 0)
+        const errorRate = (totalTypedUnits > 0 && touchedPassageCharUnits > 0)
             ? Math.max(0, 100 - accuracy).toFixed(2)
             : "0.00";
 
