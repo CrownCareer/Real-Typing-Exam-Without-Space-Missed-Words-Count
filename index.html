@@ -402,7 +402,7 @@
         return countCleanCharacters(word);
     }
 
-    // স্থানীয় সীমার মধ্যে শব্দ অ্যালাইনমেন্ট (দূরের একই শব্দের সাথে ভুল ক্রস-ম্যাচ এড়াতে)
+    // স্থানীয় সীমার মধ্যে শব্দ অ্যালাইনমেন্ট (দূরের একই শব্দের সাথে ভুল ক্রস-ম্যাচ এড়াতে)
     function alignAndCompareWords(passageWords, typedWords) {
         const m = passageWords.length;
         const n = typedWords.length;
@@ -699,10 +699,6 @@
         const timeSpentSeconds = Math.max(1, examDuration - timeLeft);
         const officialMins = examDuration / 60;
 
-        // মূল পরীক্ষার নিয়ম: Without Space সঠিক ক্যারেক্টার / 5 = Net Words, এবং তা নির্ধারিত মিনিট দিয়ে ভাগ করে মূল স্পিড
-        const netWordsByStroke = correctUnits / 5;
-        const grossWpm = netWordsByStroke / officialMins;
-
         const accuracy = (totalTypedUnits > 0 && touchedPassageCharUnits > 0)
             ? Math.min(100, (correctUnits / touchedPassageCharUnits) * 100)
             : 0;
@@ -710,15 +706,17 @@
             ? Math.max(0, 100 - accuracy).toFixed(2)
             : "0.00";
 
-        // মূল স্পিড থেকে ভুলের হার (পার্সেন্টেজ) বাদ দিয়ে চূড়ান্ত WPM
-        const wpm = Math.max(0, grossWpm - parseFloat(errorRate)).toFixed(2);
+        // মোট টাইপ করা ক্যারেক্টার থেকে ভুলের হার (%) অনুযায়ী ভুল বাদ দিয়ে / 5 / নির্ধারিত মিনিটে WPM
+        const errorPercentNum = parseFloat(errorRate) || 0;
+        const netTypedCharacters = Math.max(0, totalTypedUnits * (1 - errorPercentNum / 100));
+        const wpm = ((netTypedCharacters / 5) / officialMins).toFixed(2);
 
         const isBangla = /[\u0980-\u09FF]/.test(passage);
         document.getElementById("r-lang").innerText = isBangla ? "Bangla" : "English";
 
         const statusTag = document.getElementById("r-status");
         const hasTypedAnything = totalTypedUnits > 0;
-        if (hasTypedAnything && parseFloat(wpm) >= minWPM && parseFloat(errorRate) <= 5.00) {
+        if (hasTypedAnything && errorPercentNum <= 5.00 && parseFloat(wpm) >= minWPM) {
             statusTag.innerText = "PASS";
             statusTag.style.color = "var(--green)";
         } else {
