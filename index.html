@@ -386,7 +386,7 @@
         return a !== "" && a === b;
     }
 
-    // Without Space: সকল স্পেস বাদ দিয়ে শুধু প্রকৃত অক্ষর/ক্যারেক্টার গণনা
+    // Without Space: সকল স্পেস বাদ দিয়ে শুধু প্রকৃত অক্ষর/ক্যারেক্টার গণনা
     function countCleanCharacters(str) {
         const cleaned = String(str || "")
             .normalize("NFC")
@@ -402,36 +402,55 @@
         return countCleanCharacters(word);
     }
 
+    // স্থানীয় সীমার মধ্যে শব্দ অ্যালাইনমেন্ট (দূরের একই শব্দের সাথে ভুল ক্রস-ম্যাচ এড়াতে)
     function alignAndCompareWords(passageWords, typedWords) {
         const m = passageWords.length;
         const n = typedWords.length;
         const normP = passageWords.map(w => normalizeWord(w));
         const normT = typedWords.map(w => normalizeWord(w));
 
-        const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-        for (let i = m - 1; i >= 0; i--) {
-            for (let j = n - 1; j >= 0; j--) {
-                if (isSameWord(normP[i], normT[j])) {
-                    dp[i][j] = 1 + dp[i + 1][j + 1];
-                } else {
-                    dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
-                }
-            }
-        }
-
         const matchedTypedIndices = new Set();
         const matchedPassageIndices = new Set();
+        const LOOKAHEAD = 6;
         let i = 0;
         let j = 0;
+
         while (i < m && j < n) {
             if (isSameWord(normP[i], normT[j])) {
                 matchedPassageIndices.add(i);
                 matchedTypedIndices.add(j);
                 i++;
                 j++;
-            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+                continue;
+            }
+
+            let bestOffsetP = -1;
+            let bestOffsetT = -1;
+            let bestDist = Infinity;
+
+            for (let di = 0; di <= LOOKAHEAD && i + di < m; di++) {
+                for (let dj = 0; dj <= LOOKAHEAD && j + dj < n; dj++) {
+                    if (di === 0 && dj === 0) continue;
+                    if (isSameWord(normP[i + di], normT[j + dj])) {
+                        const dist = di + dj;
+                        if (dist < bestDist) {
+                            bestDist = dist;
+                            bestOffsetP = di;
+                            bestOffsetT = dj;
+                        }
+                    }
+                }
+            }
+
+            if (bestOffsetP !== -1) {
+                i += bestOffsetP;
+                j += bestOffsetT;
+                matchedPassageIndices.add(i);
+                matchedTypedIndices.add(j);
                 i++;
+                j++;
             } else {
+                i++;
                 j++;
             }
         }
@@ -643,13 +662,19 @@
 
         const correctUnits = Math.min(totalTypedUnits, correctCharUnits);
 
-        // মূল প্যাসেজের যতটুকু শব্দ পর্যন্ত টাচ করেছে, তার শুরু থেকে ওই শব্দ পর্যন্ত সম্পূর্ণ ক্যারেক্টার হিসাব
+        // মূল প্যাসেজের প্রথম থেকে যতটুকু শব্দ পর্যন্ত টাচ করেছে (শেষ ম্যাচ ও তার পরের টাচ করা অসম্পূর্ণ/ভুল শব্দসহ)
         const lastMatchedPassageIdx = matchedPassageIndices.size > 0
             ? Math.max(...matchedPassageIndices)
             : -1;
-        const touchedPassageLimit = lastMatchedPassageIdx >= 0
-            ? lastMatchedPassageIdx
-            : Math.min(pWords.length - 1, iWords.length - 1);
+        const lastMatchedTypedIdx = matchedTypedIndices.size > 0
+            ? Math.max(...matchedTypedIndices)
+            : -1;
+        const trailingTypedWordsCount = iWords.length > 0
+            ? (iWords.length - 1 - lastMatchedTypedIdx)
+            : 0;
+        const touchedPassageLimit = iWords.length > 0
+            ? Math.min(pWords.length - 1, lastMatchedPassageIdx + trailingTypedWordsCount)
+            : -1;
 
         let passageComparisonHTML = "";
         let skippedWordsInTypedRange = 0;
@@ -674,9 +699,9 @@
         const timeSpentSeconds = Math.max(1, examDuration - timeLeft);
         const officialMins = examDuration / 60;
 
-        // মূল পরীক্ষার নিয়ম: Without Space সঠিক ক্যারেক্টার / 5 = Net Words, এবং তা নির্ধারিত মিনিট দিয়ে ভাগ করে WPM
+        // মূল পরীক্ষার নিয়ম: Without Space সঠিক ক্যারেক্টার / 5 = Net Words, এবং তা নির্ধারিত মিনিট দিয়ে ভাগ করে মূল স্পিড
         const netWordsByStroke = correctUnits / 5;
-        const wpm = (netWordsByStroke / officialMins).toFixed(2);
+        const grossWpm = netWordsByStroke / officialMins;
 
         const accuracy = (totalTypedUnits > 0 && touchedPassageCharUnits > 0)
             ? Math.min(100, (correctUnits / touchedPassageCharUnits) * 100)
@@ -684,6 +709,9 @@
         const errorRate = (totalTypedUnits > 0 && touchedPassageCharUnits > 0)
             ? Math.max(0, 100 - accuracy).toFixed(2)
             : "0.00";
+
+        // মূল স্পিড থেকে ভুলের হার (পার্সেন্টেজ) বাদ দিয়ে চূড়ান্ত WPM
+        const wpm = Math.max(0, grossWpm - parseFloat(errorRate)).toFixed(2);
 
         const isBangla = /[\u0980-\u09FF]/.test(passage);
         document.getElementById("r-lang").innerText = isBangla ? "Bangla" : "English";
